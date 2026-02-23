@@ -1,26 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Kill processes matching a pattern (full command line).
-# Also supports killing a GNU screen session by name.
-#
-# Examples:
-#   ./killp.sh mybot
-#   ./killp.sh "python3 main.py"
-#   ./killp.sh -s TERM "uvicorn api:app"
-#   ./killp.sh --dry-run mybot
-#
-# Notes:
-# - `pgrep -f` matches the full command line (works for "python3 main.py").
-# - If a screen session with the given name exists, it will be terminated via `screen -S ... -X quit`.
-
 usage() {
   echo "Usage: $0 [--dry-run] [-s SIGNAL] <pattern_or_screen_name>"
   exit 1
 }
 
 DRY_RUN=0
-SIGNAL="KILL"
+SIGNAL=""  # empty => plain `kill <pid>`
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -35,8 +22,7 @@ done
 
 echo "Target: ${PATTERN}"
 
-# 1) If this looks like a screen session name, try to stop it.
-# `screen -ls` prints sessions like: "1234.mybot (Detached)"
+# 1) If a screen session with this name exists, stop it.
 if command -v screen >/dev/null 2>&1; then
   if screen -ls | grep -qE "[0-9]+\.${PATTERN}[[:space:]]"; then
     echo "Found screen session '${PATTERN}'."
@@ -49,7 +35,7 @@ if command -v screen >/dev/null 2>&1; then
   fi
 fi
 
-# 2) Kill any processes whose full command line matches PATTERN.
+# 2) Kill processes matching PATTERN (full command line match).
 mapfile -t PIDS < <(pgrep -f "${PATTERN}" || true)
 
 if [[ ${#PIDS[@]} -eq 0 ]]; then
@@ -67,6 +53,14 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   exit 0
 fi
 
-echo "Sending SIG${SIGNAL}..."
-kill "-${SIGNAL}" "${PIDS[@]}"
+for pid in "${PIDS[@]}"; do
+  if [[ -n "$SIGNAL" ]]; then
+    echo "kill -${SIGNAL} ${pid}"
+    kill "-${SIGNAL}" "${pid}"
+  else
+    echo "kill ${pid}"
+    kill "${pid}"
+  fi
+done
+
 echo "Done."
